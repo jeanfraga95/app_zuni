@@ -43,6 +43,7 @@ app.get('/api/playlist/categorias', async (req, res) => {
 
 app.all('/api/*', (req, res) => proxy(req, res, req.path).catch(e => res.status(502).json({ error: e.message })));
 app.all('/v/*', (req, res) => proxy(req, res, req.path).catch(e => res.status(502).end()));
+app.all('/stream/*', (req, res) => proxy(req, res, req.path).catch(e => res.status(502).end()));
 
 // SPA fallback: qualquer rota não-API/devolve o index do React
 app.get('*', (req, res) => {

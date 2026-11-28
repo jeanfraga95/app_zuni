@@ -47,6 +47,29 @@ header{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,#000 0
 .sub-box{background:#1f1f1f;padding:32px;border-radius:12px;width:440px;max-width:90vw;max-height:90vh;overflow:auto}
 .sub-box textarea{width:100%;height:80px;margin:8px 0;background:#2a2a2a;color:#fff;border:1px solid #333;border-radius:6px;padding:8px;font-family:monospace;font-size:11px}
 .sub-box img{display:block;margin:8px auto;border-radius:6px;background:#fff;padding:6px}
+.sub-box h2{margin-bottom:6px;font-size:22px}
+.sub-intro{margin:0 0 10px;color:#ccc;font-size:14px}
+.sub-price{margin:0 0 12px;color:#aaa;font-size:13px}
+.sub-price strong{color:#e50914;font-size:16px}
+.sub-status{margin-bottom:16px;padding:10px 12px;border:1px solid #333;border-radius:6px;background:#2a2a2a;color:#ddd;font-size:13px}
+.sub-box .field-label{display:block;margin:12px 0 4px;color:#bbb;font-size:12px;font-weight:600}
+.sub-box .field-input{width:100%;box-sizing:border-box;padding:12px;border-radius:6px;border:1px solid #3a3a3a;background:#2a2a2a;color:#fff;font-size:15px;letter-spacing:.4px;outline:none}
+.sub-box .field-input:focus{border-color:#e50914;box-shadow:0 0 0 2px rgba(229,9,20,.15)}
+.sub-box .field-hint{margin:4px 0 0;color:#777;font-size:11px}
+.sub-box button{width:100%;margin-top:10px;padding:12px;border:none;border-radius:6px;background:#2a2a2a;color:#fff;font-size:14px;cursor:pointer}
+.sub-box button:hover:not(:disabled){background:#333}
+.sub-box .sub-primary{background:#e50914;font-weight:700;margin-top:18px}
+.sub-box .sub-primary:hover:not(:disabled){background:#ff1a26}
+.sub-box .sub-primary:disabled{opacity:.6;cursor:wait}
+.sub-error{margin-top:12px;padding:10px 12px;border:1px solid #7f1d1d;border-radius:6px;background:#3b1418;color:#fca5a5;font-size:13px}
+.sub-notice{margin-top:12px;padding:10px 12px;border:1px solid #14532d;border-radius:6px;background:#0f2918;color:#86efac;font-size:13px}
+.plan-notice{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:16px 0;padding:14px 18px;border:1px solid #14532d;border-radius:8px;background:linear-gradient(90deg,#0f2918,#14351f);color:#d1fae5}
+.plan-notice strong{color:#86efac;font-size:15px}
+.plan-notice-detail{margin-top:4px;color:#a7f3d0;font-size:13px}
+.plan-notice button{width:auto;margin:0;padding:4px 10px;border:none;border-radius:4px;background:transparent;color:#86efac;font-size:22px;line-height:1;cursor:pointer}
+.pix-box{margin-top:18px;padding:16px;border:1px solid #3a3a3a;border-radius:8px;background:#252525}
+.pix-title{color:#fff;font-size:14px;font-weight:600;margin-bottom:10px}
+.pix-hint{margin-top:10px;color:#888;font-size:12px;text-align:center}
 .admin-panel{background:#181818;padding:20px;border-radius:8px;margin-top:20px;border:1px solid #2a2a2a;overflow:auto}
 .admin-panel table{width:100%;border-collapse:collapse;font-size:13px}
 .admin-panel th,.admin-panel td{padding:10px;border-bottom:1px solid #2a2a2a;text-align:left}
@@ -85,6 +108,7 @@ header{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,#000 0
 .player video{max-width:92vw;max-height:85vh;border-radius:8px}
 .player .close{position:absolute;top:20px;right:24px;font-size:36px;cursor:pointer;color:#fff;opacity:.8}
 .player .title{color:#fff;margin-bottom:12px;font-size:20px;font-weight:700}
+.player-error{color:#fca5a5;background:#3b1418;border:1px solid #7f1d1d;border-radius:6px;padding:8px 14px;font-size:13px;margin-bottom:12px}
 .season-btn{margin:4px}
 .watched-tag{position:absolute;bottom:6px;left:6px;background:#14532d;color:#86efac;font-size:9px;padding:2px 5px;border-radius:3px;font-weight:700}
 .series-meta{color:#aaa;font-size:13px;margin-bottom:14px;line-height:1.5}
@@ -105,3 +129,34 @@ header{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,#000 0
 .hide-watched{margin-left:auto;display:flex;align-items:center;gap:6px;color:#bbb;font-size:12px;cursor:pointer}
 .hide-watched input{width:auto;margin:0;cursor:pointer}
 .episodes-list{max-height:46vh;overflow:auto;padding-right:4px}
+
+/* Menu lateral (celular / TV / controle remoto) */
+.menu-toggle{flex:0 0 auto;min-width:44px;min-height:44px;padding:0 12px;border:1px solid #444;border-radius:6px;background:#1f1f1f;color:#fff;font-size:22px;line-height:1;cursor:pointer}
+.menu-toggle:hover,.menu-toggle:focus-visible{border-color:#e50914;background:#2a2a2a;outline:none}
+.header-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.drawer-backdrop{position:fixed;inset:0;z-index:160;background:rgba(0,0,0,.72);display:flex;backdrop-filter:blur(2px)}
+.drawer{display:flex;flex-direction:column;width:min(360px,88vw);height:100%;overflow-y:auto;background:#141414;border-right:1px solid #2a2a2a;box-shadow:12px 0 40px rgba(0,0,0,.6);padding:18px 14px 24px;animation:drawer-in .2s ease-out}
+@keyframes drawer-in{from{transform:translateX(-100%)}to{transform:translateX(0)}}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px}
+.drawer-logo{color:#e50914;font-size:20px;font-weight:900;letter-spacing:1.5px}
+.drawer-close{min-width:44px;min-height:44px;border:1px solid #333;border-radius:6px;background:#222;color:#fff;font-size:26px;line-height:1;cursor:pointer}
+.drawer-section{padding:14px 0;border-top:1px solid #262626}
+.drawer-label{margin-bottom:8px;color:#777;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px}
+.drawer-item{display:block;width:100%;text-align:left;margin:4px 0;padding:12px 14px;border:1px solid transparent;border-radius:6px;background:#1e1e1e;color:#ddd;font-size:15px;cursor:pointer}
+.drawer-item:hover,.drawer-item:focus-visible{border-color:#e50914;color:#fff;background:#262626;outline:none}
+.drawer-item.active{background:#e50914;color:#fff;font-weight:700}
+.drawer-actions{margin-top:auto}
+
+@media (max-width: 900px){
+  header{padding:10px 12px;gap:8px}
+  .logo{font-size:20px;letter-spacing:1px}
+  .tabs{display:none}
+  .header-actions{display:none}
+  .search{order:3;flex:1 0 100%;max-width:none}
+  .main-cats{display:none}
+  .container{padding:12px}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
+  .car-card{min-width:150px}
+  .drawer-item{padding:14px 16px;font-size:16px}
+  .modal-box,.sub-box{padding:22px}
+}

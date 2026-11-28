@@ -7,6 +7,35 @@ function headers(token) {
   return token ? { Authorization: 'Bearer ' + token } : {};
 }
 
+const digitsOnly = (v) => String(v ?? '').replace(/\D/g, '');
+
+function maskCpf(v) {
+  const d = digitsOnly(v).slice(0, 11);
+  return d
+    .replace(/^(\d{3})(\d)/, '$1.$2')
+    .replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3')
+    .replace(/\.(\d{3})(\d)$/, '.$1-$2');
+}
+
+function maskPhone(v) {
+  const d = digitsOnly(v).slice(0, 11);
+  if (d.length <= 10) {
+    return d.replace(/^(\d{2})(\d)/, '($1) $2').replace(/(\d{4})(\d)$/, '$1-$2');
+  }
+  return d.replace(/^(\d{2})(\d)/, '($1) $2').replace(/^(\d{2}) (\d{5})(\d)/, '$1 $2-$3');
+}
+
+function remainingLabel(expiresAt) {
+  if (!expiresAt) return 'sem data de expiração';
+  const ms = new Date(expiresAt).getTime() - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return 'expirada';
+  const days = Math.floor(ms / 86400000);
+  const hours = Math.floor((ms % 86400000) / 3600000);
+  if (days > 0) return `restam ${days} dia${days === 1 ? '' : 's'} e ${hours} hora${hours === 1 ? '' : 's'}`;
+  if (hours > 0) return `restam ${hours} hora${hours === 1 ? '' : 's'}`;
+  return 'restam menos de 1 hora';
+}
+
 function Card({ item, isSeries, cls = 'card', onOpen, lastLabel }) {
   const key = isSeries ? item.id : item.slug;
   if (!key) return null;
@@ -38,6 +67,7 @@ function saveLocalHistory(key, data) {
 }
 
 export default function App() {
+  const initialResetToken = new URLSearchParams(window.location.search).get('reset_token') || '';
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) || '');
   const [user, setUser] = useState(null);
   const [kind, setKind] = useState('s');
@@ -55,13 +85,19 @@ export default function App() {
   const [modal, setModal] = useState(null);
   const [series, setSeries] = useState(null);
   const [player, setPlayer] = useState(null);
-  const [authMode, setAuthMode] = useState('login');
+  const [authMode, setAuthMode] = useState(initialResetToken ? 'reset' : 'login');
+  const [resetToken, setResetToken] = useState(initialResetToken);
   const [authMsg, setAuthMsg] = useState('');
   const [form, setForm] = useState({ name: '', email: '', pass: '' });
   const [subStatus, setSubStatus] = useState('');
   const [cpf, setCpf] = useState('');
   const [phone, setPhone] = useState('');
   const [pix, setPix] = useState('');
+  const [subLoading, setSubLoading] = useState(false);
+  const [subError, setSubError] = useState('');
+  const [subNotice, setSubNotice] = useState('');
+  const [subPrice, setSubPrice] = useState('');
+  const [planNotice, setPlanNotice] = useState(null);
   const [ticket, setTicket] = useState({ subject: '', message: '' });
   const [ticketMsg, setTicketMsg] = useState('');
   const [adminUsers, setAdminUsers] = useState(null);
@@ -79,6 +115,11 @@ export default function App() {
   const [replyText, setReplyText] = useState('');
   const [watched, setWatched] = useState(() => readLocalHistory('vod_watch_history:anon'));
   const [hideWatched, setHideWatched] = useState(false);
+  const [hasPlan, setHasPlan] = useState(false);
+  const [accessReady, setAccessReady] = useState(false);
+  const [accessMsg, setAccessMsg] = useState('');
+  const [playerError, setPlayerError] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const historyKey = 'vod_watch_history:' + (user?.id ?? 'anon');
 
@@ -91,9 +132,39 @@ export default function App() {
   const trendRowRef = useRef(null);
   const videoRef = useRef(null);
   const pixTimer = useRef(null);
+  const hadPlanRef = useRef(false);
   const adminLoaded = useRef({ payments: false, tickets: false });
 
   const isAdmin = !!(user && (user.is_admin === true || user.is_admin === 1 || String(user.is_admin) === 'true'));
+
+  const refreshSubscription = useCallback(async () => {
+    if (!token) return false;
+    try {
+      const r = await fetch('/api/subscription/status', { headers: headers(token) });
+      if (!r.ok) return false;
+      const d = await r.json();
+      setHasPlan(!!d.active);
+      setAccessReady(true);
+      if (d.active && d.subscription?.expires_at) {
+        setSubStatus('Assinatura ativa até ' + new Date(d.subscription.expires_at).toLocaleDateString('pt-BR') + ' · ' + remainingLabel(d.subscription.expires_at));
+      }
+      return !!d.active;
+    } catch {
+      return false;
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
+    const check = () => { void refreshSubscription(); };
+    const onVisibility = () => { if (!document.hidden) check(); };
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [token, refreshSubscription]);
 
   useEffect(() => {
     const t = setTimeout(() => setQuery(searchInput.trim()), 350);
@@ -102,19 +173,33 @@ export default function App() {
 
   /* ---------- auth ---------- */
   useEffect(() => {
-    if (!token) { setUser(null); return; }
+    if (!token) {
+      setUser(null);
+      setHasPlan(false);
+      setAccessReady(false);
+      return;
+    }
     let alive = true;
-    fetch('/api/auth/me', { headers: headers(token) })
-      .then(async (r) => {
-        if (!r.ok) throw new Error('unauthorized');
-        return r.json();
+    setAccessReady(false);
+    Promise.all([
+      fetch('/api/auth/me', { headers: headers(token) }),
+      fetch('/api/subscription/status', { headers: headers(token) }),
+    ])
+      .then(async ([rm, rs]) => {
+        const [m, s] = await Promise.all([rm.json(), rs.json()]);
+        if (!rm.ok) throw new Error('unauthorized');
+        if (!alive) return;
+        setUser(m.user || m);
+        setHasPlan(!!s.active);
+        setAccessReady(true);
       })
-      .then((d) => { if (alive) setUser(d.user || d); })
       .catch(() => {
         if (!alive) return;
         localStorage.removeItem(TOKEN_KEY);
         setToken('');
         setUser(null);
+        setHasPlan(false);
+        setAccessReady(false);
       });
     return () => { alive = false; };
   }, [token]);
@@ -187,6 +272,45 @@ export default function App() {
 
   const submitAuth = async () => {
     setAuthMsg('');
+
+    if (authMode === 'forgot') {
+      if (!form.email.trim()) { setAuthMsg('Digite seu email.'); return; }
+      try {
+        const r = await fetch('/api/auth/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: form.email.trim() }),
+        });
+        const d = await r.json();
+        setAuthMsg(d.message || (r.ok ? 'Se o email existir, um link será enviado.' : d.error || 'Erro ao enviar link.'));
+      } catch {
+        setAuthMsg('Erro ao enviar link.');
+      }
+      return;
+    }
+
+    if (authMode === 'reset') {
+      if (!resetToken) { setAuthMsg('Link inválido. Solicite um novo link de recuperação.'); return; }
+      if (!form.pass) { setAuthMsg('Digite a nova senha.'); return; }
+      try {
+        const r = await fetch('/api/auth/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: resetToken, password: form.pass }),
+        });
+        const d = await r.json();
+        if (!r.ok) { setAuthMsg(d.error || 'Link inválido ou expirado.'); return; }
+        window.history.replaceState({}, '', window.location.pathname);
+        setResetToken('');
+        setForm((prev) => ({ ...prev, pass: '' }));
+        setAuthMode('login');
+        setAuthMsg((d.message || 'Senha redefinida.') + ' Faça login com a nova senha.');
+      } catch {
+        setAuthMsg('Erro ao redefinir senha.');
+      }
+      return;
+    }
+
     const body = authMode === 'register'
       ? { name: form.name, email: form.email, password: form.pass }
       : { email: form.email, password: form.pass };
@@ -369,10 +493,30 @@ export default function App() {
     }
   }, [player]);
 
-  const openPlayer = (slug, title) => {
+  const openPlayer = async (slug, title) => {
     if (!slug) { window.alert('Vídeo indisponível'); return; }
-    setModal(null);
-    setPlayer({ slug, title: title || '' });
+    setPlayerError('');
+    try {
+      const active = await refreshSubscription();
+      if (!active) {
+        setAccessMsg('Para assistir é necessário ter um plano ativo.');
+        setModal('sub');
+        return;
+      }
+      const r = await fetch('/api/playback-token', { headers: headers(token) });
+      const d = await r.json();
+      if (!r.ok) {
+        setHasPlan(false);
+        setAccessMsg('Para assistir é necessário ter um plano ativo.');
+        setModal('sub');
+        return;
+      }
+      if (!d.token) throw new Error('token ausente');
+      setModal(null);
+      setPlayer({ slug, title: title || '', token: d.token });
+    } catch {
+      window.alert('Não foi possível iniciar a reprodução. Tente novamente.');
+    }
   };
 
   const closePlayer = () => {
@@ -443,7 +587,25 @@ export default function App() {
 
   const isSerie = (x) => x.isSeries === true || x.type === 'series' || (!!x.id && !x.slug) || (kind === 's' && !!x.id);
 
-  const openItem = (x) => {
+  const requireAccess = async () => {
+    if (!token) {
+      setAuthMode('register');
+      setAuthMsg('Faça seu cadastro para assistir filmes e séries.');
+      setModal('auth');
+      return false;
+    }
+    let active = hasPlan;
+    if (!accessReady || !hasPlan) active = await refreshSubscription();
+    if (!active) {
+      setAccessMsg('Para assistir é necessário ter um plano ativo.');
+      setModal('sub');
+      return false;
+    }
+    return true;
+  };
+
+  const openItem = async (x) => {
+    if (!(await requireAccess())) return;
     if (isSerie(x)) openSeries(x.id, x.title);
     else openPlayer(x.slug, x.title);
   };
@@ -451,37 +613,71 @@ export default function App() {
   /* ---------- assinatura / tickets / admin ---------- */
   useEffect(() => {
     if (modal !== 'sub' || !token) return;
+    setSubError('');
+    setSubNotice('');
     fetch('/api/subscription/status', { headers: headers(token) })
       .then((r) => r.json())
       .then((d) => setSubStatus(d.active
-        ? 'Assinatura ativa até ' + new Date(d.subscription.expires_at).toLocaleDateString('pt-BR')
+        ? 'Assinatura ativa até ' + new Date(d.subscription.expires_at).toLocaleDateString('pt-BR') + ' · ' + remainingLabel(d.subscription.expires_at)
         : 'Sem assinatura ativa'))
       .catch(() => setSubStatus(''));
+    fetch('/api/settings')
+      .then((r) => r.json())
+      .then((d) => setSubPrice(d.subscriptionPrice ? Number(d.subscriptionPrice).toFixed(2).replace('.', ',') : ''))
+      .catch(() => setSubPrice(''));
     return () => { if (pixTimer.current) clearInterval(pixTimer.current); };
   }, [modal, token]);
 
   const createSub = async () => {
+    const cpfDigits = digitsOnly(cpf);
+    const phoneDigits = digitsOnly(phone);
+    setSubError('');
+    if (cpfDigits.length !== 11) { setSubError('Informe um CPF com 11 dígitos.'); return; }
+    if (phoneDigits.length < 10 || phoneDigits.length > 11) { setSubError('Informe o telefone com DDD.'); return; }
+    hadPlanRef.current = hasPlan;
+    setSubNotice('');
+    setPlanNotice(null);
+    setSubLoading(true);
     try {
       const r = await fetch('/api/subscription/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...headers(token) },
-        body: JSON.stringify({ paymentMethod: 'PIX / Mercado Pago', cpf, phone }),
+        body: JSON.stringify({ paymentMethod: 'PIX / Mercado Pago', cpf: cpfDigits, phone: phoneDigits }),
       });
       const d = await r.json();
-      if (d.pixCode) {
-        setPix(d.pixCode);
-        if (pixTimer.current) clearInterval(pixTimer.current);
-        pixTimer.current = setInterval(async () => {
+      if (!r.ok || !d.pixCode) {
+        setPix('');
+        setSubError(d.error || d.message || 'Não foi possível gerar o PIX. Tente novamente.');
+        return;
+      }
+      setPix(d.pixCode);
+      if (pixTimer.current) clearInterval(pixTimer.current);
+      pixTimer.current = setInterval(async () => {
+        try {
           const sr = await fetch('/api/subscription/status', { headers: headers(token) });
           const sd = await sr.json();
           if (sd.active) {
             clearInterval(pixTimer.current);
-            setSubStatus('Assinatura ativada! Válida até ' + new Date(sd.subscription.expires_at).toLocaleDateString('pt-BR'));
+            const expiresAt = sd.subscription?.expires_at;
+            const title = hadPlanRef.current ? 'Plano renovado com sucesso!' : 'Plano ativado com sucesso!';
+            const detail = expiresAt
+              ? 'Válido até ' + new Date(expiresAt).toLocaleDateString('pt-BR') + ' · ' + remainingLabel(expiresAt)
+              : 'Sem data de expiração.';
+            setPlanNotice({ title, detail });
+            setSubStatus(title + ' ' + detail);
             setPix('');
+            setHasPlan(true);
+            setAccessReady(true);
+            setModal(null);
           }
-        }, 5000);
-      } else setPix(d.message || d.error || 'Erro');
-    } catch { setPix('Erro ao gerar PIX'); }
+        } catch { /* mantém a polling */ }
+      }, 5000);
+    } catch {
+      setPix('');
+      setSubError('Erro ao gerar PIX. Verifique sua conexão e tente novamente.');
+    } finally {
+      setSubLoading(false);
+    }
   };
 
   const sendTicket = async () => {
@@ -568,6 +764,14 @@ export default function App() {
     }
   };
 
+  const renewUser = async (u) => {
+    const ok = await adminPost('/api/admin/users/' + u.id + '/renew');
+    if (ok) {
+      const until = new Date(Date.now() + 30 * 86400000);
+      setAdminMsg('Assinatura de ' + u.email + ' renovada por 30 dias (até ' + until.toLocaleDateString('pt-BR') + ').');
+    }
+  };
+
   const savePlan = async () => {
     const price = Number(String(plan.price).replace(',', '.'));
     if (!(price > 0)) { setAdminMsg('Informe um valor de plano válido'); return; }
@@ -621,7 +825,13 @@ export default function App() {
   /* ---------- parâmetros de URL ---------- */
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('reset_token')) setModal('auth');
+    const rt = params.get('reset_token');
+    if (rt) {
+      setResetToken(rt);
+      setAuthMode('reset');
+      setAuthMsg('Digite a nova senha para redefinir seu acesso.');
+      setModal('auth');
+    }
     const vt = params.get('verify_token');
     if (vt) {
       fetch('/api/auth/verify-email?token=' + encodeURIComponent(vt))
@@ -638,7 +848,49 @@ export default function App() {
 
   return (
     <>
+      {menuOpen && (
+        <div className="drawer-backdrop" onClick={() => setMenuOpen(false)}>
+          <aside className="drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-head">
+              <div className="drawer-logo">CINE ZUNIVOX</div>
+              <button className="drawer-close" aria-label="Fechar menu" onClick={() => setMenuOpen(false)}>×</button>
+            </div>
+
+            <div className="drawer-section">
+              <div className="drawer-label">Navegação</div>
+              <button className={'drawer-item' + (kind === 's' && !cat ? ' active' : '')} onClick={() => { setKind('s'); setCat(null); setMenuOpen(false); }}>Séries</button>
+              <button className={'drawer-item' + (kind === 'm' && !cat ? ' active' : '')} onClick={() => { setKind('m'); setCat(null); setMenuOpen(false); }}>Filmes</button>
+            </div>
+
+            <div className="drawer-section">
+              <div className="drawer-label">Categorias · {kind === 's' ? 'Séries' : 'Filmes'}</div>
+              <button className={'drawer-item' + (!cat ? ' active' : '')} onClick={() => { setCat(null); setMenuOpen(false); }}>Todas</button>
+              {cats.map((c) => (
+                <button
+                  key={c.slug}
+                  className={'drawer-item' + (cat === c.slug ? ' active' : '')}
+                  onClick={() => { setCat(c.slug); setMenuOpen(false); }}
+                >
+                  {c.name}
+                </button>
+              ))}
+            </div>
+
+            <div className="drawer-section drawer-actions">
+              <div className="drawer-label">Minha conta</div>
+              <button className="drawer-item" onClick={() => { setMenuOpen(false); setModal(token ? 'sub' : 'auth'); }}>
+                {token ? 'Assinatura / Plano' : 'Entrar ou criar conta'}
+              </button>
+              {token && <button className="drawer-item" onClick={() => { setMenuOpen(false); setModal('ticket'); }}>Suporte</button>}
+              {isAdmin && <button className="drawer-item" onClick={() => { setMenuOpen(false); setModal('admin'); }}>Admin</button>}
+              {token && <button className="drawer-item" onClick={() => { setMenuOpen(false); doLogout(); }}>Sair</button>}
+            </div>
+          </aside>
+        </div>
+      )}
+
       <header>
+        <button className="menu-toggle" aria-label="Abrir menu" onClick={() => setMenuOpen(true)}>☰</button>
         <div className="logo">CINE ZUNIVOX</div>
         <div className="tabs">
           <button className={'tab' + (kind === 's' ? ' active' : '')} onClick={() => { setKind('s'); setCat(null); }}>Séries</button>
@@ -648,13 +900,24 @@ export default function App() {
           <input placeholder="Buscar título..." value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
           <button onClick={() => setQuery(searchInput.trim())}>Buscar</button>
         </div>
-        <button className="btn ghost" onClick={token ? doLogout : () => setModal('auth')}>{token ? 'Sair' : 'Entrar'}</button>
-        {token && <button className="btn" onClick={() => setModal('sub')}>Assinar</button>}
-        {token && <button className="btn ghost" onClick={() => setModal('ticket')}>Suporte</button>}
-        {isAdmin && <button className="btn ghost" id="adminBtn" onClick={() => setModal('admin')}>Admin</button>}
+        <div className="header-actions">
+          <button className="btn ghost" onClick={token ? doLogout : () => setModal('auth')}>{token ? 'Sair' : 'Entrar'}</button>
+          {token && <button className="btn" onClick={() => { setAccessMsg(''); setModal('sub'); }}>Assinar</button>}
+          {token && <button className="btn ghost" onClick={() => setModal('ticket')}>Suporte</button>}
+          {isAdmin && <button className="btn ghost" id="adminBtn" onClick={() => setModal('admin')}>Admin</button>}
+        </div>
       </header>
 
       <div className="container">
+        {planNotice && (
+          <div className="plan-notice" role="status">
+            <div>
+              <strong>{planNotice.title}</strong>
+              <div className="plan-notice-detail">{planNotice.detail}</div>
+            </div>
+            <button aria-label="Fechar aviso" onClick={() => setPlanNotice(null)}>×</button>
+          </div>
+        )}
         {trending.length > 0 && (
           <section className="carousel-wrap">
             <div className="section-title">Mais vistos (TMDB)</div>
@@ -677,7 +940,7 @@ export default function App() {
           </section>
         )}
 
-        <div className="cats-wrap">
+        <div className="cats-wrap main-cats">
           <button className="cat-arrow" onClick={() => scrollRow(-1, catsRowRef)} aria-label="Categorias anteriores">‹</button>
           <div className="cats" ref={catsRowRef}>
             <div className={'cat' + (!cat ? ' active' : '')} onClick={() => setCat(null)}>Todos</div>
@@ -711,16 +974,45 @@ export default function App() {
       {modal === 'auth' && (
         <div className="modal">
           <div className="modal-box">
-            <h2>{authMode === 'login' ? 'Entrar' : 'Criar conta'}</h2>
+            <h2>{
+              authMode === 'login' ? 'Entrar'
+                : authMode === 'register' ? 'Criar conta'
+                  : authMode === 'forgot' ? 'Recuperar senha' : 'Redefinir senha'
+            }</h2>
             {authMode === 'register' && (
               <input placeholder="Nome" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             )}
-            <input placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-            <input type="password" placeholder="Senha" value={form.pass} onChange={(e) => setForm({ ...form, pass: e.target.value })} />
-            <button onClick={submitAuth}>Confirmar</button>
-            <button className="btn ghost" onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}>
-              {authMode === 'login' ? 'Criar conta' : 'Já tenho conta'}
+            {authMode !== 'reset' && (
+              <input placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            )}
+            {authMode !== 'forgot' && (
+              <input
+                type="password"
+                placeholder={authMode === 'reset' ? 'Nova senha' : 'Senha'}
+                value={form.pass}
+                onChange={(e) => setForm({ ...form, pass: e.target.value })}
+              />
+            )}
+            <button onClick={submitAuth}>
+              {authMode === 'login' ? 'Entrar'
+                : authMode === 'register' ? 'Cadastrar'
+                  : authMode === 'forgot' ? 'Enviar link' : 'Redefinir senha'}
             </button>
+            {(authMode === 'login' || authMode === 'register') && (
+              <button className="btn ghost" onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}>
+                {authMode === 'login' ? 'Criar conta' : 'Já tenho conta'}
+              </button>
+            )}
+            {authMode === 'login' && (
+              <button className="btn ghost" onClick={() => { setAuthMsg(''); setAuthMode('forgot'); }}>
+                Esqueci minha senha
+              </button>
+            )}
+            {(authMode === 'forgot' || authMode === 'reset') && (
+              <button className="btn ghost" onClick={() => { setAuthMsg(''); setAuthMode('login'); }}>
+                Voltar para login
+              </button>
+            )}
             <button className="btn ghost" onClick={() => setModal(null)}>Fechar</button>
             <div className="msg">{authMsg}</div>
           </div>
@@ -731,17 +1023,56 @@ export default function App() {
         <div className="modal">
           <div className="sub-box">
             <h2>Assinatura Premium</h2>
-            <p style={{ color: '#ccc', fontSize: 14, marginBottom: 12 }}>Acesso completo ao catálogo por 30 dias.</p>
-            <div style={{ marginBottom: 12, fontSize: 13 }}>{subStatus}</div>
-            <input placeholder="CPF (somente números)" value={cpf} onChange={(e) => setCpf(e.target.value)} />
-            <input placeholder="Telefone (somente números)" value={phone} onChange={(e) => setPhone(e.target.value)} />
-            <button onClick={createSub}>Gerar PIX</button>
+            <p className="sub-intro">Acesso completo ao catálogo por 30 dias.</p>
+            {subPrice && <p className="sub-price">Valor: <strong>R$ {subPrice}</strong></p>}
+            {accessMsg && <div className="msg">{accessMsg}</div>}
+            <div className="sub-status">{subStatus || 'Informe seus dados para gerar o PIX.'}</div>
+
+            <label className="field-label" htmlFor="sub-cpf">CPF</label>
+            <input
+              id="sub-cpf"
+              className="field-input"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={14}
+              placeholder="000.000.000-00"
+              value={cpf}
+              onChange={(e) => setCpf(maskCpf(e.target.value))}
+            />
+            <div className="field-hint">Usado apenas para identificar o pagamento.</div>
+
+            <label className="field-label" htmlFor="sub-phone">Telefone com DDD</label>
+            <input
+              id="sub-phone"
+              className="field-input"
+              inputMode="tel"
+              autoComplete="tel"
+              maxLength={15}
+              placeholder="(11) 99999-9999"
+              value={phone}
+              onChange={(e) => setPhone(maskPhone(e.target.value))}
+            />
+            <div className="field-hint">Receba atualizações sobre o seu pedido.</div>
+
+            {subError && <div className="sub-error">{subError}</div>}
+            {subNotice && <div className="sub-notice">{subNotice}</div>}
+            <button className="sub-primary" onClick={createSub} disabled={subLoading}>
+              {subLoading ? 'Gerando PIX...' : 'Gerar PIX'}
+            </button>
+
             {pix && (
-              <div style={{ marginTop: 12 }}>
-                <img src={'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent(pix)} alt="PIX" />
+              <div className="pix-box">
+                <div className="pix-title">PIX gerado — escaneie ou copie o código</div>
+                <img src={'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent(pix)} alt="QR Code do PIX" />
                 <textarea readOnly value={pix} />
-                <button onClick={() => navigator.clipboard.writeText(pix)}>Copiar código</button>
-                <div style={{ marginTop: 8, color: '#888', fontSize: 12 }}>Após pagar, a assinatura será ativada automaticamente.</div>
+                <button
+                  onClick={() => navigator.clipboard?.writeText(pix)
+                    .then(() => setSubNotice('Código copiado!'))
+                    .catch(() => setSubError('Não foi possível copiar. Selecione o código acima.'))}
+                >
+                  Copiar código
+                </button>
+                <div className="pix-hint">Após pagar, a assinatura é ativada automaticamente nesta página.</div>
               </div>
             )}
             <button className="btn ghost" onClick={() => setModal(null)}>Fechar</button>
@@ -880,7 +1211,7 @@ export default function App() {
                         <td>{u.sub_expires ? new Date(u.sub_expires).toLocaleDateString('pt-BR') : '-'}</td>
                         <td>
                           <div className="admin-actions">
-                            <button onClick={() => adminPost('/api/admin/users/' + u.id + '/renew')}>Renovar</button>
+                            <button onClick={() => renewUser(u)}>Renovar</button>
                             <button onClick={() => adminPost('/api/admin/users/' + u.id + (u.status === 'banned' ? '/unban' : '/ban'))}>
                               {u.status === 'banned' ? 'Desbloquear' : 'Bloquear'}
                             </button>
@@ -998,7 +1329,14 @@ export default function App() {
         <div className="player">
           <span className="close" onClick={closePlayer}>×</span>
           <div className="title">{player.title}</div>
-          <video ref={videoRef} controls autoplay src={'/v/' + encodeURIComponent(player.slug)} />
+          {playerError && <div className="player-error">{playerError}</div>}
+          <video
+            ref={videoRef}
+            controls
+            autoplay
+            src={'/stream/' + encodeURIComponent(player.slug) + (player.token ? '?token=' + encodeURIComponent(player.token) : '')}
+            onError={() => setPlayerError('Não foi possível reproduzir. Verifique seu plano e tente novamente.')}
+          />
         </div>
       )}
     </>
