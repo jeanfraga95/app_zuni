@@ -1,0 +1,17 @@
+[Unit]
+Description=VOD Telegram Bot (standalone)
+After=network-online.target docker.service vod-api.service
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/root/vod
+Environment=NODE_ENV=production
+Environment=BOT_ENABLED=1
+ExecStart=/usr/bin/node --experimental-strip-types src/bot-only.ts
+Restart=always
+RestartSec=5
+StandardOutput=append:/tmp/bot-only.log
+StandardError=append:/tmp/bot-only.log
+
+[Install]
+WantedBy=multi-user.target

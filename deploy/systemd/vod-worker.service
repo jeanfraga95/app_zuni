@@ -1,0 +1,14 @@
+[Unit]
+Description=VOD Worker
+After=network-online.target
+[Service]
+WorkingDirectory=/root/vod
+Environment=NODE_ENV=production
+Environment=SEM_MT_PROTO=1
+ExecStart=/usr/bin/node --experimental-strip-types src/workers/index.ts
+Restart=always
+RestartSec=5
+StandardOutput=append:/tmp/w.log
+StandardError=append:/tmp/w.log
+[Install]
+WantedBy=multi-user.target

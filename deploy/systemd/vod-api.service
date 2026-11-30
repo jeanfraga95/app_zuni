@@ -1,0 +1,13 @@
+[Unit]
+Description=VOD API + Telegram Bot
+After=network-online.target
+[Service]
+WorkingDirectory=/root/vod
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node --experimental-strip-types src/index.ts
+Restart=always
+RestartSec=5
+StandardOutput=append:/tmp/api.log
+StandardError=append:/tmp/api.log
+[Install]
+WantedBy=multi-user.target

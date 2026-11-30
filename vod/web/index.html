@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<script src="https://cdn.tailwindcss.com"></script>
+<title>VOD Premium - Streaming</title>
+<!-- v20261126 -->
+<style>
+  body { background: #141414; }
+  .scrollbar-hide::-webkit-scrollbar { display: none; }
+  .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+  .card-hover { transition: transform 0.3s ease, box-shadow 0.3s ease; }
+  .card-hover:hover { transform: scale(1.05); z-index: 10; box-shadow: 0 8px 30px rgba(0,0,0,0.6); }
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(100px); background: #2a2a2a; color: #fff; padding: 12px 24px; border-radius: 8px; z-index: 1000; opacity: 0; transition: all .3s ease; border: 1px solid #444; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .hidden { display: none !important; }
+  video { max-width: 100%; border-radius: 8px; }
+  .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .loading-spinner { width: 40px; height: 40px; border: 3px solid #333; border-top-color: #e50914; border-radius: 50%; animation: spin 1s linear infinite; margin: 40px auto; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .auth-card { background: rgba(24, 24, 24, 0.98); border-radius: 12px; padding: 40px; max-width: 420px; width: 100%; border: 1px solid #333; }
+  .auth-input { width: 100%; padding: 14px 16px; background: #333; border: 1px solid #555; border-radius: 8px; color: white; font-size: 14px; margin-bottom: 12px; transition: border-color .2s; }
+  .auth-input:focus { outline: none; border-color: #e50914; box-shadow: 0 0 0 2px rgba(229,9,20,0.2); }
+  .auth-btn { width: 100%; padding: 14px; background: #e50914; border: none; border-radius: 8px; color: white; font-size: 16px; font-weight: 700; cursor: pointer; transition: background .2s; }
+  .auth-btn:hover { background: #f40612; }
+</style>
+</head>
+<body>
+<div class="header">
+  <div class="max-w-7xl mx-auto px-4">
+    <div class="logo">🎬 VOD Premium</div>
+    <div class="nav" id="nav">
+      <a href="#" onclick="showPage('catalog')">Catálogo</a>
+      <a href="#" onclick="showPage('search')">Buscar</a>
+      <button class="btn-primary" id="auth-btn" onclick="showPage('login')">Entrar</button>
+    </div>
+  </div>
+</div>
+<div class="max-w-7xl mx-auto px-4" id="app">
+  <!-- Login Page -->
+  <div id="page-login" class="hidden">
+    <div class="min-h-[80vh] flex items-center justify-center">
+      <div class="auth-card">
+        <div class="text-center mb-8">
+          <div class="text-5xl mb-4">🎬</div>
+          <h2 class="text-2xl font-bold mb-2">Entrar</h2>
+          <p class="text-gray-400 text-sm">Entre na sua conta para continuar assistindo</p>
+        </div>
+        <input type="email" id="login-email" placeholder="Email" class="auth-input">
+        <input type="password" id="login-password" placeholder="Senha" class="auth-input">
+        <button onclick="doLogin()" class="auth-btn">Entrar</button>
+        <div class="text-center mt-4 text-gray-400 text-sm">
+          <a onclick="showPage('forgot')" class="text-red-500 cursor-pointer hover:underline">Esqueci minha senha</a>
+        </div>
+        <div class="text-center mt-2 text-gray-400 text-sm">
+          Não tem conta? <a onclick="showPage('register')" class="text-red-500 cursor-pointer hover:underline font-semibold">Cadastre-se</a>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- Register Page -->
+  <div id="page-register" class="hidden">
+    <div class="min-h-[80vh] flex items-center justify-center">
+      <div class="auth-card">
+        <div class="text-center mb-8">
+          <div class="text-5xl mb-4">🎬</div>
+          <h2 class="text-2xl font-bold mb-2">Criar Conta</h2>
+          <p class="text-gray-400 text-sm">Comece a assistir agora mesmo</p>
+        </div>
+        <input type="text" id="reg-name" placeholder="Nome" class="auth-input">
+        <input type="email" id="reg-email" placeholder="Email" class="auth-input">
+        <input type="password" id="reg-password" placeholder="Senha (min 6 chars)" class="auth-input">
+        <button onclick="doRegister()" class="auth-btn">Cadastrar</button>
+        <div class="text-center mt-4 text-gray-400 text-sm">
+          Já tem conta? <a onclick="showPage('login')" class="text-red-500 cursor-pointer hover:underline font-semibold">Entrar</a>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- Forgot Password Page -->
+  <div id="page-forgot" class="hidden">
+    <div class="auth-form">
+      <h2>Recuperar Senha</h2>
+      <p style="color:#888;font-size:13px;margin-bottom:16px;text-align:center;">Digite seu email para receber um link de recuperação.</p>
+      <input type="email" id="forgot-email" placeholder="Email">
+      <button onclick="doForgotPassword()">Enviar Link</button>
+      <div class="link"><a onclick="showPage('login')">Voltar ao login</a></div>
+    </div>
+  </div>
+  <!-- Reset Password Page -->
+  <div id="page-reset" class="hidden">
+    <div class="auth-form">
+      <h2>Nova Senha</h2>
+      <input type="password" id="reset-password" placeholder="Nova senha (min 6 chars)">
+      <input type="password" id="reset-password2" placeholder="Confirmar senha">
+      <button onclick="doResetPassword()">Alterar Senha</button>
+      <div class="link"><a onclick="showPage('login')">Voltar ao login</a></div>
+    </div>
+  </div>
+  <!-- Catalog Page -->
+  <div id="page-catalog">
+    <div class="catalog">
+      <div class="tabs">
+        <button class="active" data-kind="m" onclick="switchTab('m')">🎬 Filmes</button>
+        <button data-kind="s" onclick="switchTab('s')">📺 Séries</button>
+      </div>
+      <div class="search-bar">
+        <input type="text" id="search" placeholder="Buscar..." oninput="handleSearch(this.value)">
+      </div>
+      <div id="categories"></div>
+      <div id="videos" class="grid"></div>
+      <div id="pagination" class="pagination"></div>
+    </div>
+  </div>
+  <!-- Video Page -->
+  <div id="page-video" class="hidden">
+    <div class="player-container">
+      <video id="player" controls></video>
+      <div class="player-info">
+        <h1 id="video-title"></h1>
+        <div class="meta" id="video-meta"></div>
+        <div class="actions" style="margin-top:16px;">
+          <button class="btn-copy" onclick="copyLink()">📋 Copiar Link</button>
+          <button class="btn-back" onclick="goBack()">⬅️ Voltar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- Subscription Page -->
+  <div id="page-subscription" class="hidden">
+    <div class="subscription-banner">
+      <h3>Assinatura Premium</h3>
+      <p>Acesso ilimitado a todo o catálogo</p>
+      <div class="price">R$ 7,90/mês</div>
+      <button onclick="subscribe()">Assinar Agora</button>
+    </div>
+  </div>
+  <!-- Admin Page -->
+  <div id="page-admin" class="hidden">
+    <div class="admin-panel">
+      <h2>⚙️ Painel Admin</h2>
+      <div id="admin-content"></div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+const API = window.location.origin;
+let token = localStorage.getItem('vod_token');
+let currentUser = null;
+let currentKind = 'm';
+let currentCategory = null;
+let currentPage = 1;
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+function authHeaders() {
+  return token ? { 'Authorization': 'Bearer ' + token } : {};
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(API + path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', ...authHeaders(), ...(opts.headers || {}) },
+  });
+  return res.json();
+}
+
+function showPage(page) {
+  document.querySelectorAll('[id^="page-"]').forEach(el => el.classList.add('hidden'));
+  document.getElementById('page-' + page).classList.remove('hidden');
+  if (page === 'catalog') loadCategories(currentKind);
+  if (page === 'admin') loadAdmin();
+}
+
+async function checkAuth() {
+  if (!token) { updateNav(false); return; }
+  try {
+    const data = await api('/api/auth/me');
+    if (data.user) { currentUser = data.user; updateNav(true); }
+    else { token = null; localStorage.removeItem('vod_token'); updateNav(false); }
+  } catch { updateNav(false); }
+}
+
+function updateNav(logged) {
+  const btn = document.getElementById('auth-btn');
+  if (logged) {
+    btn.textContent = currentUser?.name || 'Perfil';
+    btn.onclick = () => showPage('subscription');
+  } else {
+    btn.textContent = 'Entrar';
+    btn.onclick = () => showPage('login');
+  }
+}
+
+async function doLogin() {
+  const email = document.getElementById('login-email').value;
+  const password = document.getElementById('login-password').value;
+  try {
+    const data = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    if (data.token) { token = data.token; localStorage.setItem('vod_token', token); currentUser = data.user; updateNav(true); showToast('Login realizado!'); showPage('catalog'); }
+    else showToast(data.error || 'Erro no login');
+  } catch { showToast('Erro de conexão'); }
+}
+
+async function doRegister() {
+  const name = document.getElementById('reg-name').value;
+  const email = document.getElementById('reg-email').value;
+  const password = document.getElementById('reg-password').value;
+  try {
+    const data = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ name, email, password }) });
+    if (data.token) { token = data.token; localStorage.setItem('vod_token', token); currentUser = data.user; updateNav(true); showToast('Cadastro realizado!'); showPage('catalog'); }
+    else showToast(data.error || 'Erro no cadastro');
+  } catch { showToast('Erro de conexão'); }
+}
+
+function switchTab(kind) {
+  currentKind = kind;
+  currentCategory = null;
+  currentPage = 1;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.kind === kind));
+  loadCategories(kind);
+}
+
+async function loadCategories(kind) {
+  const content = document.getElementById('categories');
+  content.innerHTML = '<div class="loading">Carregando...</div>';
+  document.getElementById('videos').innerHTML = '';
+  document.getElementById('pagination').innerHTML = '';
+  try {
+    const res = await fetch(`${API}/playlist/categorias?kind=${kind}`);
+    const data = await res.json();
+    const cats = data.categorias || [];
+    if (!cats.length) { content.innerHTML = '<div class="empty">Nenhuma categoria</div>'; return; }
+    content.innerHTML = '<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">' + cats.map(c => `
+      <div class="card-hover bg-gray-800/50 backdrop-blur rounded-xl overflow-hidden cursor-pointer border border-gray-700/30" onclick="loadVideos('${c.slug}', 1)">
+        <div class="h-24 bg-gradient-to-br from-gray-700 to-gray-800 flex items-center justify-center text-3xl">📁</div>
+        <div class="p-3">
+          <div class="font-semibold text-sm truncate">${c.name}</div>
+          <div class="text-xs text-gray-400 mt-1">${c.total} títulos</div>
+        </div>
+      </div>
+    `).join('') + '</div>';
+  } catch { content.innerHTML = '<div class="empty">Erro</div>'; }
+}
+
+async function loadVideos(slug, page) {
+  currentCategory = slug; currentPage = page;
+  const content = document.getElementById('videos');
+  const pag = document.getElementById('pagination');
+  content.innerHTML = '<div class="loading">Carregando...</div>';
+  pag.innerHTML = '';
+  try {
+    const res = await fetch(`${API}/api/videos?kind=${currentKind}&category=${slug}&page=${page}&limit=20`);
+    const data = await res.json();
+    const videos = data.videos || [];
+    if (!videos.length) { content.innerHTML = '<div class="empty">Nenhum vídeo</div>'; return; }
+    content.innerHTML = '<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">' + videos.map(v => `
+      <div class="card-hover bg-gray-800/50 backdrop-blur rounded-xl overflow-hidden cursor-pointer border border-gray-700/30" onclick="showVideo('${v.slug}')">
+        <div class="aspect-[2/3] bg-gray-700 flex items-center justify-center text-4xl overflow-hidden relative">
+          ${v.poster ? `<img src="${v.poster}" class="w-full h-full object-cover" loading="lazy" onerror="this.parentElement.innerHTML='${v.isSeries ? '📺' : '🎬'}'">` : (v.isSeries ? '📺' : '🎬')}
+          ${v.status && v.status !== 'COMPLETED' ? '<span class="absolute top-2 right-2 bg-yellow-500 text-black text-xs px-2 py-0.5 rounded-full font-bold">⏳</span>' : ''}
+        </div>
+        <div class="p-3">
+          <div class="font-semibold text-sm line-clamp-2">${v.title}</div>
+          <div class="text-xs text-gray-400 mt-1">${v.year || ''} ${v.genre ? '· ' + v.genre : ''} ${v.status && v.status !== 'COMPLETED' ? '· ' + v.status : ''}</div>
+        </div>
+      </div>
+    `).join('') + '</div>';
+    if (data.totalPages > 1) {
+      pag.innerHTML = `<button onclick="loadVideos('${slug}',${page-1})" ${page<=1?'disabled':''} class="px-4 py-2 bg-gray-800 border border-gray-700 rounded-lg hover:bg-gray-700 disabled:opacity-30 transition">⬅️ Ant</button><span class="px-4 py-2 text-gray-400">${page}/${data.totalPages}</span><button onclick="loadVideos('${slug}',${page+1})" ${page>=data.totalPages?'disabled':''} class="px-4 py-2 bg-gray-800 border border-gray-700 rounded-lg hover:bg-gray-700 disabled:opacity-30 transition">Próx ➡️</button>`;
+    }
+  } catch { content.innerHTML = '<div class="empty">Erro</div>'; }
+}
+
+async function showVideo(slug) {
+  const content = document.getElementById('content');
+  const pag = document.getElementById('pagination');
+  pag.innerHTML = '';
+  content.innerHTML = '<div class="loading">Carregando...</div>';
+  try {
+    const res = await fetch(`${API}/api/video/${slug}`);
+    const v = await res.json();
+    if (v.error) { content.innerHTML = '<div class="empty">Não encontrado</div>'; return; }
+    const url = v.url;
+    // Protect: use a proxy URL instead of direct link
+    const proxyUrl = `${API}/v/${slug}.mp4`;
+    content.innerHTML = `
+      <div class="detail">
+        ${v.poster ? `<img src="${v.poster}" style="width:100%;max-height:400px;object-fit:cover;border-radius:8px;margin-bottom:12px;" onerror="this.style.display='none'">` : ''}
+        <h2>${v.title}</h2>
+        <div class="meta">${v.year || ''} ${v.duration ? '· ' + Math.round(v.duration/60) + 'min' : ''} ${v.rating ? '· ⭐ ' + v.rating : ''} ${v.status && v.status !== 'COMPLETED' ? '· <span class="text-yellow-400">⏳ ' + v.status + '</span>' : '· <span class="text-green-400">✅ Disponível</span>'}</div>
+        ${v.overview ? `<p style="color:#aaa;font-size:14px;margin:12px 0;line-height:1.5;">${v.overview}</p>` : ''}
+        <video controls style="width:100%;border-radius:8px;background:#000;margin:12px 0;" src="${proxyUrl}"></video>
+        <div class="actions">
+          <button class="btn-copy" onclick="copyLink('${proxyUrl}')">📋 Copiar Link</button>
+          <button class="btn-back" onclick="goBack()">⬅️ Voltar</button>
+        </div>
+      </div>
+    `;
+  } catch { content.innerHTML = '<div class="empty">Erro</div>'; }
+}
+
+function copyLink(url) {
+  navigator.clipboard.writeText(url).then(() => showToast('Link copiado!')).catch(() => {
+    const input = document.createElement('input'); input.value = url;
+    document.body.appendChild(input); input.select(); document.execCommand('copy');
+    document.body.removeChild(input); showToast('Link copiado!');
+  });
+}
+
+function goBack() {
+  if (currentCategory) loadVideos(currentCategory, currentPage);
+  else loadCategories(currentKind);
+}
+
+let searchTimeout;
+function handleSearch(term) {
+  clearTimeout(searchTimeout);
+  if (term.length < 2) { if (searchMode) { searchMode=false; loadCategories(currentKind); } return; }
+  searchMode = true;
+  searchTimeout = setTimeout(async () => {
+    const content = document.getElementById('content');
+    const pag = document.getElementById('pagination');
+    pag.innerHTML = '';
+    content.innerHTML = '<div class="loading">Buscando...</div>';
+    try {
+      const res = await fetch(`${API}/api/search?q=${encodeURIComponent(term)}&kind=${currentKind}`);
+      const data = await res.json();
+      const videos = data.videos || [];
+      if (!videos.length) { content.innerHTML = '<div class="empty">Nenhum resultado</div>'; return; }
+      content.innerHTML = '<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">' + videos.map(v => `
+        <div class="card-hover bg-gray-800/50 backdrop-blur rounded-xl overflow-hidden cursor-pointer border border-gray-700/30" onclick="showVideo('${v.slug}')">
+          <div class="h-40 bg-gray-700 flex items-center justify-center text-4xl overflow-hidden relative">
+            ${v.isSeries ? '📺' : '🎬'}
+            ${v.status && v.status !== 'COMPLETED' ? '<span class="absolute top-2 right-2 bg-yellow-500 text-black text-xs px-2 py-0.5 rounded-full font-bold">⏳ Pendente</span>' : ''}
+          </div>
+          <div class="p-3">
+            <div class="font-semibold text-sm line-clamp-2">${v.title}</div>
+            <div class="text-xs text-gray-400 mt-1">${v.year || ''} ${v.genre ? '· ' + v.genre : ''} ${v.status && v.status !== 'COMPLETED' ? '· ' + v.status : ''}</div>
+          </div>
+        </div>
+      `).join('') + '</div>';
+    } catch { content.innerHTML = '<div class="empty">Erro na busca</div>'; }
+  }, 400);
+}
+
+async function loadAdmin() {
+  const content = document.getElementById('content');
+  document.getElementById('pagination').innerHTML = '';
+  content.innerHTML = '<div class="loading">Carregando...</div>';
+  try {
+    const res = await fetch(`${API}/api/stats`);
+    const data = await res.json();
+    const byStatus = (data.byStatus || []).map(s => `<div class="admin-stat"><span>${s.status}</span><span class="val">${s.n}</span></div>`).join('');
+    content.innerHTML = `
+      <div class="admin-section">
+        <div class="admin-card"><h3>📊 Estatísticas</h3>
+          <div class="admin-stat"><span>Total completados</span><span class="val">${data.total || 0}</span></div>
+          <div class="admin-stat"><span>Total de partes</span><span class="val">${data.parts || 0}</span></div>
+          ${byStatus}
+        </div>
+        <div class="admin-card"><h3>🎫 Suporte</h3>
+          <p style="font-size:12px;color:#888;">Use o bot para tickets de suporte.</p>
+        </div>
+      </div>
+    `;
+  } catch { content.innerHTML = '<div class="empty">Erro</div>'; }
+}
+
+async function subscribe() {
+  if (!token) { showToast('Faça login primeiro'); showPage('login'); return; }
+  try {
+    const data = await api('/api/subscription/create', { method: 'POST', body: JSON.stringify({}) });
+    if (data.initPoint) window.location.href = data.initPoint;
+    else showToast(data.message || 'Erro');
+  } catch { showToast('Erro'); }
+}
+
+async function doForgotPassword() {
+  const email = document.getElementById('forgot-email').value;
+  if (!email) { showToast('Digite seu email'); return; }
+  try {
+    const data = await api('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) });
+    showToast(data.message || 'Link enviado!');
+  } catch { showToast('Erro de conexão'); }
+}
+
+async function doResetPassword() {
+  const password = document.getElementById('reset-password').value;
+  const password2 = document.getElementById('reset-password2').value;
+  if (password !== password2) { showToast('Senhas não coincidem'); return; }
+  if (password.length < 6) { showToast('Senha deve ter pelo menos 6 caracteres'); return; }
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get('token');
+  if (!token) { showToast('Token não encontrado'); return; }
+  try {
+    const data = await api('/api/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, password }) });
+    if (data.message) { showToast('Senha alterada!'); showPage('login'); }
+    else showToast(data.error || 'Erro');
+  } catch { showToast('Erro de conexão'); }
+}
+
+// Check if URL has reset token
+const urlParams = new URLSearchParams(window.location.search);
+if (urlParams.get('token')) showPage('reset');
+
+// Init
+checkAuth();
+showPage('catalog');
+</script>
+</body>
+</html>

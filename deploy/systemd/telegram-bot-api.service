@@ -1,0 +1,9 @@
+[Unit]
+Description=Telegram Bot API Server
+After=network-online.target
+[Service]
+ExecStart=/usr/local/bin/telegram-bot-api --api-id=38052447 --api-hash=9ebd3e30f92551a4ee8a9fc8fcd6e7fd --local
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
