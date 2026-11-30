@@ -14,3 +14,5 @@ dist/
 *.session
 *.session-journal
 tg-file-path-cache.json
+
+*.bak_*
