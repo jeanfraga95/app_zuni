@@ -9,21 +9,59 @@ Repositório com dois sistemas separados:
 
 ```text
 .
-├── client/                 # Frontend React
+├── client/                 # Frontend React (WEB)
 │   ├── src/App.jsx
 │   ├── src/styles.css
 │   └── ...
-├── server.js               # Express: estáticos do build + proxy /api, /v, /stream
-├── package.json
-└── vod/                    # Sistema VOD/Telegram (backend)
-    ├── src/                # API Fastify, bot, workers, serviços, DB
-    ├── migrations/         # SQL migrations
-    ├── scripts/            # Scripts de manutenção/diagnóstico
+├── server.js               # Proxy/estáticos Express (WEB)
+├── package.json            # Dependências do proxy web
+├── deploy/                 # Nginx/systemd de referência para reinstalação
+└── vod/                    # Backend VOD (WEB + TELEGRAM)
+    ├── src/
+    ├── migrations/
+    ├── scripts/
     ├── docs/
     ├── package.json
     ├── tsconfig.json
     └── .env.example
 ```
+
+## O que faz parte de cada sistema
+
+### Sistema WEB (site para usuários)
+
+- **Raiz / frontend e proxy**
+  - `client/` — interface React: catálogo, busca, séries/temporadas/episódios, player, login/cadastro, recuperação de senha, assinatura PIX, tickets e painel Admin.
+  - `server.js` — serve o build do React e faz proxy para a API VOD (`/api/*`, `/v/*`, `/stream/*`).
+  - `package.json`, `package-lock.json` — dependências do proxy web.
+- **Backend em `vod/` usado pelo web**
+  - `vod/src/app.ts` — rotas HTTP da API web: auth, busca, catálogo, player, playback-token, assinatura, tickets, admin, watch-history, `/v/*` público e `/stream/*` protegido.
+  - `vod/src/services/webAuth.ts` — cadastro/login, JWT, verificação de e-mail, reset de senha, token de playback.
+  - `vod/src/services/syncPay.ts`, `vod/src/services/mercadoPago.ts` — pagamentos/webhooks.
+  - `vod/src/services/settings.ts` — configurações do sistema.
+  - `vod/src/services/playlists.ts` — listagem/busca usada pelo catálogo.
+  - `vod/migrations/009_watch_history.sql` — histórico de episódios do web.
+  - `deploy/nginx/vod-ts.conf` e `deploy/systemd/vod-web.service` — implantação do web.
+
+### Sistema TELEGRAM/VOD (download, processamento e envio)
+
+- **Entrada e automação**
+  - `vod/src/bot.ts`, `vod/src/bot-only.ts` — bot/comandos Telegram, importação e operação.
+  - `vod/src/services/canalTelegram.ts` — publicação/integração com canais.
+  - `vod/src/services/importer.ts`, `vod/src/services/m3uParser.ts` — importação de fontes/M3U.
+- **Pipeline de mídia**
+  - `vod/src/workers/` — workers de download, processamento e upload.
+  - `vod/src/services/mtprotoDownload.ts`, `vod/src/services/mtprotoStream.ts`, `vod/src/services/mtprotoSaude.ts` — MTProto/download/stream.
+  - `vod/src/services/ffmpeg.ts` — processamento de mídia.
+  - `vod/src/services/telegramApi.ts`, `vod/src/services/telegramTransporte.ts`, `vod/src/services/tgStream.ts` — envio/stream pelo Telegram.
+  - `vod/src/services/fonteSaude.ts`, `vod/src/services/reparoIA.ts`, `vod/src/services/autocorrecao.ts`, `vod/src/services/dedup*.ts` — saúde, reparo, deduplicação e correções.
+- **Infra do pipeline**
+  - `vod/src/db/`, `vod/migrations/001_init.sql` até `008_*.sql` — banco e estrutura do VOD.
+  - `vod/src/queue/` — filas.
+  - `vod/scripts/` — diagnóstico, reparo, reprocessamento e manutenção.
+  - `deploy/systemd/vod-api.service`, `vod-worker.service`, `vod-bot.service`, `telegram-bot-api.service` — serviços da VPS.
+
+> Observação: `vod/src/app.ts`, `vod/src/config/`, `vod/src/db/` e partes de `vod/src/services/` são compartilhados; eles dão suporte tanto ao site web quanto ao pipeline Telegram.
 
 ## Web (frontend + proxy)
 
