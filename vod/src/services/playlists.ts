@@ -564,7 +564,7 @@ export interface SeriesCategoryAvailability {
 export async function listSeriesAvailabilityByCategory(): Promise<SeriesCategoryAvailability[]> {
   const r = await q<SeriesCategoryAvailability>(
     `SELECT c.slug, c.name,
-            COUNT(DISTINCT se.series_id)::int AS series_available,
+            COUNT(DISTINCT se.series_id) FILTER (WHERE v.status = 'COMPLETED')::int AS series_available,
             COUNT(DISTINCT e.id) FILTER (WHERE v.status = 'COMPLETED')::int AS episodes_available
      FROM categories c
      JOIN video_categories vc ON vc.category_id = c.id
