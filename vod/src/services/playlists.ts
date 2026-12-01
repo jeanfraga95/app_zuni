@@ -554,6 +554,66 @@ export async function listMovieAvailabilityByCategory(): Promise<MovieCategoryAv
   return r.rows;
 }
 
+export interface SeriesCategoryAvailability {
+  slug: string;
+  name: string;
+  series_available: number;
+  episodes_available: number;
+}
+
+export async function listSeriesAvailabilityByCategory(): Promise<SeriesCategoryAvailability[]> {
+  const r = await q<SeriesCategoryAvailability>(
+    `SELECT c.slug, c.name,
+            COUNT(DISTINCT se.series_id)::int AS series_available,
+            COUNT(DISTINCT e.id) FILTER (WHERE v.status = 'COMPLETED')::int AS episodes_available
+     FROM categories c
+     JOIN video_categories vc ON vc.category_id = c.id
+     JOIN episodes e ON e.video_id = vc.video_id
+     JOIN seasons se ON se.id = e.season_id
+     JOIN videos v ON v.id = e.video_id
+     WHERE c.kind = 's'
+     GROUP BY c.id, c.slug, c.name
+     HAVING COUNT(DISTINCT e.id) FILTER (WHERE v.status = 'COMPLETED') > 0
+     ORDER BY c.name ASC`,
+  );
+  return r.rows;
+}
+
+export async function listSeriesSeasonAvailabilityByCategory(slug: string): Promise<SeriesSeasonAvailability[]> {
+  const r = await q<{ series_id: number; title: string; year: number | null; seasons: Array<{ number: number; ok: number; total: number }> | string }>(
+    `SELECT s.id AS series_id, s.title, s.year,
+            COALESCE(json_agg(
+              json_build_object('number', x.number, 'ok', x.ok, 'total', x.total)
+              ORDER BY x.number
+            ), '[]'::json) AS seasons
+     FROM series s
+     JOIN (
+       SELECT se.series_id, se.number::int AS number,
+              COUNT(e.id) FILTER (WHERE v.status = 'COMPLETED')::int AS ok,
+              COUNT(e.id)::int AS total
+       FROM seasons se
+       JOIN episodes e ON e.season_id = se.id
+       JOIN videos v ON v.id = e.video_id
+       WHERE EXISTS (
+         SELECT 1 FROM video_categories vc
+         JOIN categories c ON c.id = vc.category_id
+         WHERE vc.video_id = e.video_id AND c.slug = $1
+       )
+       GROUP BY se.series_id, se.number
+     ) x ON x.series_id = s.id
+     WHERE x.ok > 0
+     GROUP BY s.id, s.title, s.year
+     ORDER BY s.title ASC`,
+    [slug],
+  );
+  return r.rows.map((row) => ({
+    series_id: row.series_id,
+    title: row.title,
+    year: row.year,
+    seasons: typeof row.seasons === 'string' ? JSON.parse(row.seasons) : row.seasons,
+  }));
+}
+
 export interface SeriesSeasonAvailability {
   series_id: number;
   title: string;

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { config, vlcLink } from './config/config.ts';
 import { logger } from './logger.ts';
 import { q } from './db/client.ts';
-import { listForPlaylist, listCategories, countForPlaylist, nomeDaCategoria, prioridadeAtiva, listCategoriasComFila, listCategoriasComFilaDaFonte, definirPrioridade, limparPrioridade, listSeasons, listShows, listShowsCategoria, listSeasonsByShow, listEpisodesByShow, countEpisodesByShow, getShow, buscarCandidatos, findShowByTitle, listMovieAvailabilityByCategory, listSeriesSeasonAvailability, type PlaylistEntry } from './services/playlists.ts';
+import { listForPlaylist, listCategories, countForPlaylist, nomeDaCategoria, prioridadeAtiva, listCategoriasComFila, listCategoriasComFilaDaFonte, definirPrioridade, limparPrioridade, listSeasons, listShows, listShowsCategoria, listSeasonsByShow, listEpisodesByShow, countEpisodesByShow, getShow, buscarCandidatos, findShowByTitle, listMovieAvailabilityByCategory, listSeriesAvailabilityByCategory, listSeriesSeasonAvailabilityByCategory, type PlaylistEntry } from './services/playlists.ts';
 import { lerCategoriaAtual, gravarCategoriaAtual, lerSerieAtual, gravarSerieAtual } from './services/categoriaFila.ts';
 import { listarCategoriasParaReprocesso, detalhesCategoriaParaReprocesso } from './services/reprocessar.ts';
 import { upsertVideo, type VideoRow } from './db/repos.ts';
@@ -1594,13 +1594,44 @@ export function buildBot(): Bot {
   bot.callbackQuery(/^disp:s(?::(\d+))?$/, async (ctx) => {
     await ctx.answerCallbackQuery();
     const pagina = Math.max(1, Number(ctx.match[1] ?? '1'));
-    const shows = await listSeriesSeasonAvailability();
-    const totalOk = shows.reduce((acc, s) => acc + s.seasons.reduce((a, t) => a + t.ok, 0), 0);
+    const cats = await listSeriesAvailabilityByCategory();
+    const totalSeries = cats.reduce((acc, c) => acc + c.series_available, 0);
+    const totalEps = cats.reduce((acc, c) => acc + c.episodes_available, 0);
+    const paginas = Math.max(1, Math.ceil(cats.length / POR_DISP));
+    const pg = Math.min(pagina, paginas);
+    const fatia = cats.slice((pg - 1) * POR_DISP, pg * POR_DISP);
+    let texto = `📺 *Séries disponíveis por categoria*\n\nTotal: *${totalSeries}* série(s) / *${totalEps}* episódio(s) disponível(is).\nCategorias: *${cats.length}*\n\nSelecione uma categoria:\n\n`;
+    if (!fatia.length) texto += '_Nenhuma série disponível._';
+    const linhas: InlineKeyboardButton[][] = fatia.map((c) => ([{
+      text: `📁 ${rotulo(c.name)} (${c.series_available} séries / ${c.episodes_available} eps)`,
+      callback_data: `disp:sc:${c.slug}:1`,
+    }]));
+    if (paginas > 1) {
+      const nav: InlineKeyboardButton[] = [];
+      if (pg > 1) nav.push({ text: '◀️', callback_data: `disp:s:${pg - 1}` });
+      nav.push({ text: `${pg}/${paginas}`, callback_data: 'noop' });
+      if (pg < paginas) nav.push({ text: '▶️', callback_data: `disp:s:${pg + 1}` });
+      linhas.push(nav);
+    }
+    linhas.push([{ text: '📊 Filmes disponíveis', callback_data: 'disp:m:1' }]);
+    linhas.push([{ text: '⬅️ Playlists', callback_data: 'playlists' }]);
+    const opts = { parse_mode: 'Markdown' as const, reply_markup: { inline_keyboard: linhas } };
+    const editado = ctx.callbackQuery?.message ? await ctx.editMessageText(texto, opts).then(() => true).catch(() => false) : false;
+    if (!editado) await ctx.reply(texto, opts);
+  });
+
+  bot.callbackQuery(/^disp:sc:([\w-]+)(?::(\d+))?$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const slug = ctx.match[1];
+    const pagina = Math.max(1, Number(ctx.match[2] ?? '1'));
+    const shows = await listSeriesSeasonAvailabilityByCategory(slug);
+    const totalOk = shows.reduce((acc, sh) => acc + sh.seasons.reduce((a, t) => a + t.ok, 0), 0);
     const paginas = Math.max(1, Math.ceil(shows.length / POR_DISP));
     const pg = Math.min(pagina, paginas);
     const fatia = shows.slice((pg - 1) * POR_DISP, pg * POR_DISP);
-    let texto = `📺 *Séries disponíveis*\n\nTotal: *${totalOk}* episódio(s) já enviados e disponíveis em *${shows.length}* série(s).\n\n`;
-    if (!fatia.length) texto += '_Nenhuma série disponível._';
+    const nomeCat = await nomeDaCategoria('s', slug).catch(() => slug);
+    let texto = `📺 *${escMd(nomeCat)}*\n\nSéries: *${shows.length}* | Episódios disponíveis: *${totalOk}*\n\n`;
+    if (!fatia.length) texto += '_Nenhuma série disponível nesta categoria._';
     for (const sh of fatia) {
       const nome = escMd(rotulo(sh.title + (sh.year ? ` (${sh.year})` : '')));
       const temps = sh.seasons.filter((t) => t.ok > 0).map((t) => `T${t.number}: ${t.ok}/${t.total}`).join(' | ');
@@ -1611,12 +1642,12 @@ export function buildBot(): Bot {
     const linhas: InlineKeyboardButton[][] = [];
     if (paginas > 1) {
       const nav: InlineKeyboardButton[] = [];
-      if (pg > 1) nav.push({ text: '◀️', callback_data: `disp:s:${pg - 1}` });
+      if (pg > 1) nav.push({ text: '◀️', callback_data: `disp:sc:${slug}:${pg - 1}` });
       nav.push({ text: `${pg}/${paginas}`, callback_data: 'noop' });
-      if (pg < paginas) nav.push({ text: '▶️', callback_data: `disp:s:${pg + 1}` });
+      if (pg < paginas) nav.push({ text: '▶️', callback_data: `disp:sc:${slug}:${pg + 1}` });
       linhas.push(nav);
     }
-    linhas.push([{ text: '📊 Filmes disponíveis', callback_data: 'disp:m:1' }]);
+    linhas.push([{ text: '⬅️ Categorias', callback_data: 'disp:s:1' }]);
     linhas.push([{ text: '⬅️ Playlists', callback_data: 'playlists' }]);
     const opts = { parse_mode: 'Markdown' as const, reply_markup: { inline_keyboard: linhas } };
     const editado = ctx.callbackQuery?.message ? await ctx.editMessageText(texto, opts).then(() => true).catch(() => false) : false;
