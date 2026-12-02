@@ -80,10 +80,19 @@ export function buildBot(): Bot {
   // Responde callback queries imediatamente, para o Telegram não travar o
   // botão em 'carregando' enquanto o handler processa (evita cliques perdidos).
   bot.use(async (ctx, next) => {
+    const t0 = Date.now();
     if (ctx.callbackQuery) {
       void ctx.answerCallbackQuery().catch(() => undefined);
     }
-    await next();
+    try {
+      await next();
+    } finally {
+      const ms = Date.now() - t0;
+      if (ms > 1500) {
+        const tipo = ctx.callbackQuery?.data ? `cb:${ctx.callbackQuery.data.slice(0, 40)}` : ctx.message?.text ? `msg:${ctx.message.text.slice(0, 30)}` : 'update';
+        logger.warn({ ms, tipo }, 'handler lento do bot');
+      }
+    }
   });
 
   const MENU_TEXTO = '📺 *VOD Premium*\n\nEscolha uma opção:';

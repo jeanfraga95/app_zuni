@@ -1099,21 +1099,27 @@ async function reconciliaConcluidos(): Promise<void> {
     // `jaEstaNoTelegram`: cadeia 0..N sem buraco, a última marcada e tudo
     // servível — e `bot = 'mtproto'` vale como servível (file_id fica vazio).
     const { rows } = await q<{ id: number; slug: string; title: string }>(
-      `WITH agg AS (
-         SELECT video_id,
+      `WITH cand AS (
+         SELECT id, slug, title
+           FROM videos
+          WHERE status NOT IN ('COMPLETED','PENDING','FAILED')
+       ),
+       agg AS (
+         SELECT tf.video_id,
                 count(*)::int      AS n,
-                min(part_no)::int  AS mn,
-                max(part_no)::int  AS mx,
-                COALESCE(bool_or(is_last), false) AS tl,
-                count(*) FILTER (WHERE status = 'UPLOADED'
-                                 AND (file_id <> '' OR bot = 'mtproto'))::int AS ok
-           FROM telegram_files
-          GROUP BY video_id)
-       SELECT v.id, v.slug, v.title
-         FROM videos v
-         JOIN agg a ON a.video_id = v.id
-        WHERE v.status NOT IN ('COMPLETED','PENDING','FAILED')
-          AND a.mn = 0
+                min(tf.part_no)::int  AS mn,
+                max(tf.part_no)::int  AS mx,
+                COALESCE(bool_or(tf.is_last), false) AS tl,
+                count(*) FILTER (WHERE tf.status = 'UPLOADED'
+                                 AND (tf.file_id <> '' OR tf.bot = 'mtproto'))::int AS ok
+           FROM telegram_files tf
+           JOIN cand c ON c.id = tf.video_id
+          GROUP BY tf.video_id
+       )
+       SELECT c.id, c.slug, c.title
+         FROM cand c
+         JOIN agg a ON a.video_id = c.id
+        WHERE a.mn = 0
           AND a.n = a.mx - a.mn + 1
           AND a.n = a.ok
           AND a.tl
