@@ -259,7 +259,11 @@ export function buildBot(): Bot {
   /** Uma lista por tipo: filmes e séries nunca aparecem misturados. */
   const telaCategorias = async (kind: 'm' | 's', pagina: number): Promise<{ texto: string; teclado: InlineKeyboardButton[][] }> => {
     const fontePrio = await prioridadeFonteAtiva();
-    const todas = fontePrio ? await listCategoriasComFilaDaFonte(fontePrio.id) : await listCategoriasComFila();
+    const [todas, catAtual, prio] = await Promise.all([
+      fontePrio ? listCategoriasComFilaDaFonte(fontePrio.id) : listCategoriasComFila(),
+      lerCategoriaAtual(),
+      prioridadeAtiva(),
+    ]);
     const cats = todas.filter((c) => c.kind === kind);
     if (!cats.length) {
       return {
@@ -272,14 +276,13 @@ export function buildBot(): Bot {
     const fatia = cats.slice((atual - 1) * CATS_POR_PAGINA, atual * CATS_POR_PAGINA);
     const tipoNome = kind === 's' ? 'séries' : 'filmes';
 
-    const emProcesso = await lerCategoriaAtual() ?? await prioridadeAtiva();
+    const emProcesso = catAtual ?? prio;
     const ativaCat = emProcesso ? cats.find((c: any) => c.slug === emProcesso.slug && c.kind === emProcesso.kind) : null;
     const progTxt = ativaCat && ativaCat.total > 0
       ? `\n📊 Progresso: ${Math.round((ativaCat.concluidos / ativaCat.total) * 100)}% concluído (${ativaCat.pendentes} restantes de ${ativaCat.total})`
       : '';
     const ehProcesso = (c: { slug: string; kind: string }) =>
       !!emProcesso && c.slug === emProcesso.slug && c.kind === emProcesso.kind;
-    const prio = await prioridadeAtiva();
     const ehManual = (c: { slug: string; kind: string }) =>
       !!prio && c.slug === prio.slug && c.kind === prio.kind;
 
@@ -333,11 +336,18 @@ export function buildBot(): Bot {
   bot.callbackQuery(/^catf:(m|s)(?::(\d+))?$/, async (ctx) => {
     const kind = ctx.match[1] as 'm' | 's';
     const pagina = Number(ctx.match?.[2] ?? 1);
-    const { texto, teclado } = await telaCategorias(kind, pagina);
-    await ctx.answerCallbackQuery();
-    const t = ctx.callbackQuery?.message;
-    if (t) await ctx.editMessageText(texto, { parse_mode: 'Markdown', reply_markup: { inline_keyboard: teclado } });
-    else await ctx.reply(texto, { parse_mode: 'Markdown', reply_markup: { inline_keyboard: teclado } });
+    try {
+      const { texto, teclado } = await telaCategorias(kind, pagina);
+      await ctx.answerCallbackQuery().catch(() => undefined);
+      const t = ctx.callbackQuery?.message;
+      if (t) await ctx.editMessageText(texto, { parse_mode: 'Markdown', reply_markup: { inline_keyboard: teclado } }).catch(async () => {
+        await ctx.reply(texto, { parse_mode: 'Markdown', reply_markup: { inline_keyboard: teclado } }).catch(() => undefined);
+      });
+      else await ctx.reply(texto, { parse_mode: 'Markdown', reply_markup: { inline_keyboard: teclado } });
+    } catch (e) {
+      await ctx.answerCallbackQuery({ text: 'Erro ao carregar. Tente de novo.' }).catch(() => undefined);
+      logger.warn({ err: (e as Error).message, kind, pagina }, 'falha em catf');
+    }
   });
 
   // Aceita o formato novo `prio:<kind>:<slug>` e o antigo `prio:<slug>`
